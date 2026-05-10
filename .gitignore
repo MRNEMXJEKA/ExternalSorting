@@ -1,0 +1,6 @@
+bin/
+obj/
+temp/
+*.bin
+sorted.txt
+.vs/
