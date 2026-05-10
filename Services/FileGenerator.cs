@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Services;
+namespace ExternalSorting.Services;
 
 public class FileGenerator
 {
@@ -8,6 +8,7 @@ public class FileGenerator
 
         using BinaryWriter writer = new BinaryWriter(File.Open(filePath, FileMode.Create));
 
+        // Числа генеруються по одному, тому весь масив не зберігається в пам'яті.
         for (int i = 0; i < count; i++)
         {
             writer.Write(random.Next(0, int.MaxValue));

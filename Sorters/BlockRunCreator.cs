@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Sorters;
+namespace ExternalSorting.Sorters;
 
 public class BlockRunCreator
 {
@@ -18,6 +18,7 @@ public class BlockRunCreator
 
         using BinaryReader reader = new BinaryReader(File.Open(sourceFile, FileMode.Open));
 
+        // Зчитується обмежений блок, сортується в пам'яті та зберігається як серія.
         while (reader.BaseStream.Position < reader.BaseStream.Length)
         {
             block.Add(reader.ReadInt32());
@@ -40,6 +41,7 @@ public class BlockRunCreator
 
     private void SaveSortedRun(List<int> block, List<string> runs)
     {
+        // Кожна тимчасова серія сортується перед записом на диск.
         block.Sort();
 
         string path = Path.Combine(_tempDirectory, $"run_{runs.Count}.bin");

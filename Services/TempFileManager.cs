@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Services;
+namespace ExternalSorting.Services;
 
 public class TempFileManager
 {

@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Sorters;
+namespace ExternalSorting.Sorters;
 
 public class RunMerger
 {
@@ -9,6 +9,7 @@ public class RunMerger
 
         try
         {
+            // Перше значення кожної серії додається до пріоритетної черги.
             for (int i = 0; i < files.Count; i++)
             {
                 BinaryReader reader = new BinaryReader(File.Open(files[i], FileMode.Open));
@@ -23,6 +24,8 @@ public class RunMerger
 
             using BinaryWriter writer = new BinaryWriter(File.Open(outputFile, FileMode.Create));
 
+            // Завжди записується найменше доступне значення, після чого з тієї
+            // самої серії зчитується наступне.
             while (queue.Count > 0)
             {
                 var item = queue.Dequeue();
@@ -52,6 +55,7 @@ public class RunMerger
 
         for (int i = 0; i < runs.Count; i += groupSize)
         {
+            // Один прохід зливає сусідні серії у меншу кількість файлів.
             List<string> group = runs.GetRange(i, Math.Min(groupSize, runs.Count - i));
             string output = Path.Combine(tempDirectory, $"merged_{Guid.NewGuid():N}.bin");
 

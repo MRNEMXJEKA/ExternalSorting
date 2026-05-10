@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace ExternalSortingVariant7Simple.Sorters;
+namespace ExternalSorting.Sorters;
 
 public abstract class ExternalSorterBase : IExternalSorter
 {

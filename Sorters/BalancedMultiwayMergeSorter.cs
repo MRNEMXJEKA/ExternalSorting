@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Sorters;
+namespace ExternalSorting.Sorters;
 
 public class BalancedMultiwayMergeSorter : ExternalSorterBase
 {
@@ -21,6 +21,7 @@ public class BalancedMultiwayMergeSorter : ExternalSorterBase
         int passCount = 0;
         int tempFileCount = runs.Count;
 
+        // Чотиришляхове злиття швидше зменшує кількість серій, ніж попарне.
         while (runs.Count > 1)
         {
             runs = _runMerger.MergeOnePhase(runs, 4, TempDirectory);

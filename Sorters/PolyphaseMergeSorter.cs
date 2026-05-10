@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Sorters;
+namespace ExternalSorting.Sorters;
 
 public class PolyphaseMergeSorter : ExternalSorterBase
 {
@@ -24,11 +24,13 @@ public class PolyphaseMergeSorter : ExternalSorterBase
         Queue<string?> fileB = new Queue<string?>();
         Queue<string?> fileC = new Queue<string?>();
 
+        // Серії розподіляються нерівномірно для імітації багатофазної схеми.
         DistributeRunsForPolyphase(runs, fileA, fileB);
 
         int phase = 0;
         int tempFileCount = runs.Count;
 
+        // У кожній фазі дві непорожні черги зливаються у порожню.
         while (CountRealRuns(fileA, fileB, fileC) > 1)
         {
             phase++;
@@ -58,6 +60,7 @@ public class PolyphaseMergeSorter : ExternalSorterBase
         int a = 1;
         int b = 1;
 
+        // Кількості, близькі до чисел Фібоначчі, зменшують число фіктивних серій.
         while (a + b < runs.Count)
         {
             int next = a + b;
@@ -90,6 +93,7 @@ public class PolyphaseMergeSorter : ExternalSorterBase
             string? first = input1.Dequeue();
             string? second = input2.Dequeue();
 
+            // Null означає фіктивну серію: вона бере участь у фазі, але не має файлу.
             if (first == null && second == null)
             {
                 output.Enqueue(null);

@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Sorters;
+namespace ExternalSorting.Sorters;
 
 public interface IExternalSorter
 {

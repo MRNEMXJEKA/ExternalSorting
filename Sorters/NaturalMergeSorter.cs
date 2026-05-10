@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Sorters;
+namespace ExternalSorting.Sorters;
 
 public class NaturalMergeSorter : ExternalSorterBase
 {
@@ -20,6 +20,7 @@ public class NaturalMergeSorter : ExternalSorterBase
         int pass = 0;
         int tempFileCount = 1;
 
+        // Природні серії зливаються попарно, доки не залишиться одна серія.
         while (runLengths.Count > 1)
         {
             pass++;
@@ -65,6 +66,7 @@ public class NaturalMergeSorter : ExternalSorterBase
 
         int currentRunLength = 1;
 
+        // Нова природна серія починається тоді, коли порушується порядок.
         while (reader.BaseStream.Position < reader.BaseStream.Length)
         {
             int current = reader.ReadInt32();
@@ -91,6 +93,7 @@ public class NaturalMergeSorter : ExternalSorterBase
         using BinaryReader reader = new BinaryReader(File.Open(sourceFile, FileMode.Open));
         using BinaryWriter writer = new BinaryWriter(File.Open(destinationFile, FileMode.Create));
 
+        // Сусідні природні серії зливаються у більші відсортовані серії.
         for (int i = 0; i < runLengths.Count; i += 2)
         {
             int firstLength = runLengths[i];
@@ -120,6 +123,7 @@ public class NaturalMergeSorter : ExternalSorterBase
 
     private static void MergeTwoSequentialRuns(BinaryReader reader, BinaryWriter writer, int firstLength, int secondLength)
     {
+        // Перша серія буферизується, бо друга серія йде одразу після неї в тому самому файлі.
         int[] firstRun = new int[firstLength];
 
         for (int i = 0; i < firstLength; i++)

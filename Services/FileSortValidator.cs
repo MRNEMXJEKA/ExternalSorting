@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple.Services;
+namespace ExternalSorting.Services;
 
 public class FileSortValidator
 {
@@ -12,6 +12,7 @@ public class FileSortValidator
 
         int previous = reader.ReadInt32();
 
+        // Файл перевіряється послідовно шляхом порівняння сусідніх значень.
         while (reader.BaseStream.Position < reader.BaseStream.Length)
         {
             int current = reader.ReadInt32();

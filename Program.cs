@@ -1,4 +1,4 @@
-namespace ExternalSortingVariant7Simple;
+namespace ExternalSorting;
 
 internal class Program
 {

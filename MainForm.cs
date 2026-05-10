@@ -1,9 +1,9 @@
 using System.Drawing.Drawing2D;
 using System.Text;
-using ExternalSortingVariant7Simple.Services;
-using ExternalSortingVariant7Simple.Sorters;
+using ExternalSorting.Services;
+using ExternalSorting.Sorters;
 
-namespace ExternalSortingVariant7Simple;
+namespace ExternalSorting;
 
 public class MainForm : Form
 {
@@ -261,6 +261,8 @@ public class MainForm : Form
     private async Task GenerateFileAsync()
     {
         int count = (int)_countInput.Value;
+
+        // Генерація великого файлу виконується поза UI-потоком, щоб форма не зависала.
         await RunLongOperationAsync("Генерація файлу...", () =>
         {
             _fileGenerator.Generate(AppSettings.InputFile, count);
@@ -279,10 +281,13 @@ public class MainForm : Form
 
         await RunLongOperationAsync($"Виконується: {sorter.Name}", () =>
         {
+            // Кожне сортування починається з очищення тимчасової папки.
             _tempFileManager.Recreate();
             SortStatistics statistics = sorter.Sort(AppSettings.InputFile, AppSettings.OutputFile);
             statistics.IsSorted = _validator.IsSorted(AppSettings.OutputFile);
 
+            // Елементи інтерфейсу оновлюються через BeginInvoke, бо сортування
+            // виконується у фоновому потоці.
             BeginInvoke(() =>
             {
                 AddResult(statistics);
@@ -297,6 +302,7 @@ public class MainForm : Form
 
         try
         {
+            // Тривалі файлові операції переносяться у робочий потік.
             await Task.Run(action);
             SetStatus("Готово");
         }
@@ -363,6 +369,7 @@ public class MainForm : Form
 
         using BinaryReader reader = new BinaryReader(File.Open(fileName, FileMode.Open));
 
+        // Зберігаємо перші 20 значень і чергу з останніх 20 значень.
         while (reader.BaseStream.Position < reader.BaseStream.Length)
         {
             int value = reader.ReadInt32();
@@ -404,6 +411,8 @@ public class MainForm : Form
     private void AddResult(SortStatistics statistics)
     {
         _results.Add(statistics);
+
+        // Одна й та сама статистика виводиться в таблицю та на графік.
         _resultsGrid.Rows.Add(
             statistics.MethodName,
             statistics.ElapsedTime.TotalSeconds.ToString("F2"),
@@ -437,6 +446,7 @@ public class MainForm : Form
         int slotWidth = plotWidth / _results.Count;
         int barWidth = Math.Clamp((int)(slotWidth * 0.55), 42, 170);
 
+        // Графік будується вручну, щоб не підключати зовнішні бібліотеки.
         using Font titleFont = new Font("Segoe UI Semibold", 10F);
         using Font labelFont = new Font("Segoe UI", 9F);
         TextRenderer.DrawText(graphics, "Порівняння часу виконання методів сортування",
@@ -542,6 +552,7 @@ public class MainForm : Form
 
     private static void DeleteOldResultFiles()
     {
+        // Новий вхідний файл робить попередні результати сортування неактуальними.
         DeleteFileIfExists(AppSettings.OutputFile);
         DeleteFileIfExists(AppSettings.TextOutputFile);
     }
@@ -566,6 +577,7 @@ public class MainForm : Form
 
         public override Encoding Encoding => Encoding.UTF8;
 
+        // Перенаправляє повідомлення Console.WriteLine із сортувальників у журнал GUI.
         public override void Write(char value)
         {
             if (value == '\n')
