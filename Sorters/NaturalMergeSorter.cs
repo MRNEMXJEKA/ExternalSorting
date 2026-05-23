@@ -2,6 +2,8 @@ namespace ExternalSorting.Sorters;
 
 public class NaturalMergeSorter : ExternalSorterBase
 {
+    private const int FileBufferSize = 4 * 1024 * 1024;
+
     public NaturalMergeSorter(string tempDirectory) : base(tempDirectory)
     {
     }
@@ -10,180 +12,317 @@ public class NaturalMergeSorter : ExternalSorterBase
 
     protected override SortStatistics SortCore(string inputFile, string outputFile)
     {
-        Console.WriteLine("Пошук природних серій у вхідному файлі...");
+        Directory.CreateDirectory(TempDirectory);
 
-        string currentFile = Path.Combine(TempDirectory, "natural_0.bin");
-        List<int> runLengths = CreateNaturalRunFile(inputFile, currentFile);
+        string firstTape = Path.Combine(TempDirectory, "natural_a.bin");
+        string secondTape = Path.Combine(TempDirectory, "natural_b.bin");
 
-        Console.WriteLine($"Знайдено природних серій: {runLengths.Count:N0}");
+        DeleteIfExists(firstTape);
+        DeleteIfExists(secondTape);
 
-        int pass = 0;
-        int tempFileCount = 1;
-
-        // Природні серії зливаються попарно, доки не залишиться одна серія.
-        while (runLengths.Count > 1)
+        if (new FileInfo(inputFile).Length == 0)
         {
-            pass++;
-            string nextFile = Path.Combine(TempDirectory, $"natural_{pass}.bin");
-            Console.WriteLine($"Прохід {pass}: злиття {runLengths.Count:N0} серій...");
-
-            runLengths = MergeNaturalRuns(currentFile, nextFile, runLengths);
-
-            if (File.Exists(currentFile))
-            {
-                File.Delete(currentFile);
+            using (CreateWriter(outputFile))
+            {   
             }
 
-            currentFile = nextFile;
-            tempFileCount++;
-
-            Console.WriteLine($"Після проходу залишилось серій: {runLengths.Count:N0}");
+            return new SortStatistics
+            {
+                PassCount = 0,
+                TempFileCount = 0
+            };
         }
 
-        File.Copy(currentFile, outputFile, true);
+        CopySourceToWorkFile(inputFile, outputFile);
+
+        Console.WriteLine("Сортування природним злиттям максимальних серій...");
+
+        int pass = 0;
+
+        while (true)
+        {
+            Console.WriteLine("Фаза розподілу: серії з C у A та B...");
+            int sourceRunCount = DistributeRuns(outputFile, firstTape, secondTape);
+
+            Console.WriteLine($"Знайдено природних серій: {sourceRunCount:N0}");
+
+            if (sourceRunCount <= 1)
+            {
+                break;
+            }
+
+            pass++;
+            Console.WriteLine($"Прохід {pass}, фаза злиття: серії з A та B у C...");
+
+            int mergedRunCount = MergeDistributedRuns(firstTape, secondTape, outputFile);
+
+            Console.WriteLine($"Після проходу залишилось серій: {mergedRunCount:N0}");
+
+            if (mergedRunCount <= 1)
+            {
+                break;
+            }
+        }
+
+        DeleteIfExists(firstTape);
+        DeleteIfExists(secondTape);
 
         return new SortStatistics
         {
             PassCount = pass,
-            TempFileCount = tempFileCount
+            TempFileCount = 2
         };
     }
 
-    private static List<int> CreateNaturalRunFile(string sourceFile, string runFile)
+    private static int DistributeRuns(string sourceFile, string firstTape, string secondTape)
     {
-        List<int> runLengths = new List<int>();
+        using RunReader source = new RunReader(sourceFile);
+        using BinaryWriter firstWriter = CreateWriter(firstTape);
+        using BinaryWriter secondWriter = CreateWriter(secondTape);
 
-        using BinaryReader reader = new BinaryReader(File.Open(sourceFile, FileMode.Open));
-        using BinaryWriter writer = new BinaryWriter(File.Open(runFile, FileMode.Create));
+        int runCount = 0;
+        bool writeToFirstTape = true;
 
-        if (reader.BaseStream.Length == 0)
+        while (source.HasValue)
         {
-            return runLengths;
+            BinaryWriter destination = writeToFirstTape ? firstWriter : secondWriter;
+            CopyRun(source, destination);
+
+            runCount++;
+            writeToFirstTape = !writeToFirstTape;
         }
 
-        int previous = reader.ReadInt32();
-        writer.Write(previous);
-
-        int currentRunLength = 1;
-
-        // Нова природна серія починається тоді, коли порушується порядок.
-        while (reader.BaseStream.Position < reader.BaseStream.Length)
-        {
-            int current = reader.ReadInt32();
-
-            if (current < previous)
-            {
-                runLengths.Add(currentRunLength);
-                currentRunLength = 0;
-            }
-
-            writer.Write(current);
-            currentRunLength++;
-            previous = current;
-        }
-
-        runLengths.Add(currentRunLength);
-        return runLengths;
+        return runCount;
     }
 
-    private static List<int> MergeNaturalRuns(string sourceFile, string destinationFile, List<int> runLengths)
+    private static int MergeDistributedRuns(string firstTape, string secondTape, string destinationFile)
     {
-        List<int> newRunLengths = new List<int>();
+        using RunReader first = new RunReader(firstTape);
+        using RunReader second = new RunReader(secondTape);
+        using RunWriter destination = new RunWriter(destinationFile);
 
-        using BinaryReader reader = new BinaryReader(File.Open(sourceFile, FileMode.Open));
-        using BinaryWriter writer = new BinaryWriter(File.Open(destinationFile, FileMode.Create));
-
-        // Сусідні природні серії зливаються у більші відсортовані серії.
-        for (int i = 0; i < runLengths.Count; i += 2)
+        while (first.HasValue && second.HasValue)
         {
-            int firstLength = runLengths[i];
-
-            if (i + 1 >= runLengths.Count)
-            {
-                CopyRun(reader, writer, firstLength);
-                newRunLengths.Add(firstLength);
-                continue;
-            }
-
-            int secondLength = runLengths[i + 1];
-            MergeTwoSequentialRuns(reader, writer, firstLength, secondLength);
-            newRunLengths.Add(firstLength + secondLength);
+            MergeRun(first, second, destination);
         }
 
-        return newRunLengths;
+        while (first.HasValue)
+        {
+            CopyRun(first, destination);
+        }
+
+        while (second.HasValue)
+        {
+            CopyRun(second, destination);
+        }
+
+        return destination.RunCount;
     }
 
-    private static void CopyRun(BinaryReader reader, BinaryWriter writer, int length)
+    private static void MergeRun(RunReader first, RunReader second, RunWriter destination)
     {
-        for (int i = 0; i < length; i++)
+        bool firstRunEnded = false;
+        bool secondRunEnded = false;
+
+        while (first.HasValue && second.HasValue && !firstRunEnded && !secondRunEnded)
         {
-            writer.Write(reader.ReadInt32());
-        }
-    }
-
-    private static void MergeTwoSequentialRuns(BinaryReader reader, BinaryWriter writer, int firstLength, int secondLength)
-    {
-        // Перша серія буферизується, бо друга серія йде одразу після неї в тому самому файлі.
-        int[] firstRun = new int[firstLength];
-
-        for (int i = 0; i < firstLength; i++)
-        {
-            firstRun[i] = reader.ReadInt32();
-        }
-
-        int firstIndex = 0;
-        int secondRead = 0;
-
-        bool hasSecond = secondLength > 0;
-        int secondValue = hasSecond ? reader.ReadInt32() : 0;
-
-        if (hasSecond)
-        {
-            secondRead = 1;
-        }
-
-        while (firstIndex < firstLength && hasSecond)
-        {
-            if (firstRun[firstIndex] <= secondValue)
+            if (first.Current <= second.Current)
             {
-                writer.Write(firstRun[firstIndex]);
-                firstIndex++;
+                firstRunEnded = first.CopyCurrentTo(destination);
             }
             else
             {
-                writer.Write(secondValue);
-
-                if (secondRead < secondLength)
-                {
-                    secondValue = reader.ReadInt32();
-                    secondRead++;
-                }
-                else
-                {
-                    hasSecond = false;
-                }
+                secondRunEnded = second.CopyCurrentTo(destination);
             }
         }
 
-        while (firstIndex < firstLength)
+        if (firstRunEnded)
         {
-            writer.Write(firstRun[firstIndex]);
-            firstIndex++;
+            CopyRun(second, destination);
+        }
+        else if (secondRunEnded)
+        {
+            CopyRun(first, destination);
+        }
+    }
+
+    private static void CopyRun(RunReader source, BinaryWriter destination)
+    {
+        while (source.HasValue)
+        {
+            bool runEnded = source.CopyCurrentTo(destination);
+
+            if (runEnded)
+            {
+                break;
+            }
+        }
+    }
+
+    private static void CopyRun(RunReader source, RunWriter destination)
+    {
+        while (source.HasValue)
+        {
+            bool runEnded = source.CopyCurrentTo(destination);
+
+            if (runEnded)
+            {
+                break;
+            }
+        }
+    }
+
+    private static BinaryReader CreateReader(string file)
+    {
+        FileStream stream = new FileStream(
+            file,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            FileBufferSize,
+            FileOptions.SequentialScan);
+
+        return new BinaryReader(stream);
+    }
+
+    private static BinaryWriter CreateWriter(string file)
+    {
+        FileStream stream = new FileStream(
+            file,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            FileBufferSize,
+            FileOptions.SequentialScan);
+
+        return new BinaryWriter(stream);
+    }
+
+    private static void CopySourceToWorkFile(string sourceFile, string workFile)
+    {
+        if (Path.GetFullPath(sourceFile).Equals(Path.GetFullPath(workFile), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }   
+
+        using FileStream source = new FileStream(
+            sourceFile,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            FileBufferSize,
+            FileOptions.SequentialScan);
+
+        using FileStream destination = new FileStream(
+            workFile,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            FileBufferSize,
+            FileOptions.SequentialScan);
+
+        source.CopyTo(destination, FileBufferSize);
+    }
+
+    private static void DeleteIfExists(string file)
+    {
+        if (File.Exists(file))
+        {
+            File.Delete(file);
+        }
+    }
+
+    private sealed class RunReader : IDisposable
+    {
+        private readonly BinaryReader _reader;
+
+        public RunReader(string file)
+        {
+            _reader = CreateReader(file);
+            HasValue = TryReadNext(out int value);
+            Current = value;
         }
 
-        while (hasSecond)
-        {
-            writer.Write(secondValue);
+        public bool HasValue { get; private set; }
 
-            if (secondRead < secondLength)
+        public int Current { get; private set; }
+
+        public bool CopyCurrentTo(BinaryWriter writer)
+        {
+            int value = Current;
+            writer.Write(value);
+
+            return MoveNextAfter(value);
+        }
+
+        public bool CopyCurrentTo(RunWriter writer)
+        {
+            int value = Current;
+            writer.Write(value);
+
+            return MoveNextAfter(value);
+        }
+
+        public void Dispose()
+        {
+            _reader.Dispose();
+        }
+
+        private bool MoveNextAfter(int previousValue)
+        {
+            if (!TryReadNext(out int nextValue))
             {
-                secondValue = reader.ReadInt32();
-                secondRead++;
+                HasValue = false;
+                return true;
             }
-            else
+
+            Current = nextValue;
+            HasValue = true;
+
+            return nextValue < previousValue;
+        }
+
+        private bool TryReadNext(out int value)
+        {
+            if (_reader.BaseStream.Position >= _reader.BaseStream.Length)
             {
-                hasSecond = false;
+                value = 0;
+                return false;
             }
+
+            value = _reader.ReadInt32();
+            return true;
+        }
+    }
+
+    private sealed class RunWriter : IDisposable
+    {
+        private readonly BinaryWriter _writer;
+        private bool _hasLastValue;
+        private int _lastValue;
+
+        public RunWriter(string file)
+        {
+            _writer = CreateWriter(file);
+        }
+
+        public int RunCount { get; private set; }
+
+        public void Write(int value)
+        {
+            if (!_hasLastValue || value < _lastValue)
+            {
+                RunCount++;
+            }
+
+            _writer.Write(value);
+            _lastValue = value;
+            _hasLastValue = true;
+        }
+
+        public void Dispose()
+        {
+            _writer.Dispose();
         }
     }
 }

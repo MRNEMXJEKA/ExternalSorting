@@ -35,8 +35,8 @@ public class MainForm : Form
         _sorters =
         [
             new NaturalMergeSorter(AppSettings.TempDir),
-            new BalancedMultiwayMergeSorter(AppSettings.TempDir, AppSettings.BlockSize),
-            new PolyphaseMergeSorter(AppSettings.TempDir, AppSettings.BlockSize)
+            new BalancedMultiwayMergeSorter(AppSettings.TempDir),
+            new PolyphaseMergeSorter(AppSettings.TempDir)
         ];
 
         Console.OutputEncoding = Encoding.UTF8;
@@ -187,8 +187,8 @@ public class MainForm : Form
 
         TabPage resultsPage = new TabPage("Результати");
         TableLayoutPanel resultsLayout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2 };
-        resultsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-        resultsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        resultsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 35));
+        resultsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 65));
         resultsPage.Controls.Add(resultsLayout);
 
         _resultsGrid = new DataGridView
@@ -206,6 +206,10 @@ public class MainForm : Form
         _resultsGrid.Columns.Add("Passes", "Проходи/фази");
         _resultsGrid.Columns.Add("TempFiles", "Тимчасові файли");
         _resultsGrid.Columns.Add("Status", "Перевірка");
+        _resultsGrid.Columns["Time"]!.ValueType = typeof(double);
+        _resultsGrid.Columns["Time"]!.DefaultCellStyle.Format = "F2";
+        _resultsGrid.Columns["Passes"]!.ValueType = typeof(int);
+        _resultsGrid.Columns["TempFiles"]!.ValueType = typeof(int);
         resultsLayout.Controls.Add(_resultsGrid, 0, 0);
 
         _chartPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
@@ -412,10 +416,18 @@ public class MainForm : Form
     {
         _results.Add(statistics);
 
+        const int MaxResultRows = 50;
+
+        while (_results.Count > MaxResultRows)
+        {
+            _results.RemoveAt(0);
+            _resultsGrid.Rows.RemoveAt(0);
+        }
+
         // Одна й та сама статистика виводиться в таблицю та на графік.
         _resultsGrid.Rows.Add(
             statistics.MethodName,
-            statistics.ElapsedTime.TotalSeconds.ToString("F2"),
+            statistics.ElapsedTime.TotalSeconds,
             statistics.PassCount,
             statistics.TempFileCount,
             statistics.IsSorted ? "Файл відсортовано" : "Помилка");
@@ -437,13 +449,17 @@ public class MainForm : Form
             return;
         }
 
-        int left = 72;
-        int bottom = area.Height - 58;
-        int top = 48;
-        int right = area.Width - 36;
-        double maxSeconds = Math.Max(0.01, _results.Max(r => r.ElapsedTime.TotalSeconds));
+        const int MaxChartBars = 12;
+        List<SortStatistics> chartResults = _results.TakeLast(MaxChartBars).ToList();
+
+        int left = 86;
+        int bottom = area.Height - 88;
+        int top = 76;
+        int barTop = top + 34;
+        int right = area.Width - 40;
+        double maxSeconds = Math.Max(0.01, chartResults.Max(r => r.ElapsedTime.TotalSeconds) * 1.12);
         int plotWidth = Math.Max(1, right - left);
-        int slotWidth = plotWidth / _results.Count;
+        int slotWidth = plotWidth / chartResults.Count;
         int barWidth = Math.Clamp((int)(slotWidth * 0.55), 42, 170);
 
         // Графік будується вручну, щоб не підключати зовнішні бібліотеки.
@@ -464,21 +480,21 @@ public class MainForm : Form
             double value = maxSeconds * i / 4;
             graphics.DrawLine(gridPen, left, y, right, y);
             TextRenderer.DrawText(graphics, value.ToString("F1"),
-                labelFont, new Rectangle(8, y - 10, left - 14, 20), Color.FromArgb(80, 86, 96),
-                TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+                labelFont, new Rectangle(8, y - 12, left - 18, 24), Color.FromArgb(80, 86, 96),
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoClipping);
         }
 
         TextRenderer.DrawText(graphics, "Час, с",
-            labelFont, new Rectangle(8, top - 24, left - 14, 20), Color.FromArgb(80, 86, 96),
-            TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            labelFont, new Rectangle(8, top - 38, left - 18, 28), Color.FromArgb(80, 86, 96),
+            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoClipping);
         TextRenderer.DrawText(graphics, "Метод сортування",
-            labelFont, new Rectangle(left, area.Height - 26, right - left, 20), Color.FromArgb(80, 86, 96),
-            TextFormatFlags.HorizontalCenter);
+            labelFont, new Rectangle(left, area.Height - 38, right - left, 28), Color.FromArgb(80, 86, 96),
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoClipping);
 
-        for (int i = 0; i < _results.Count; i++)
+        for (int i = 0; i < chartResults.Count; i++)
         {
-            SortStatistics result = _results[i];
-            int height = (int)((bottom - top - 20) * (result.ElapsedTime.TotalSeconds / maxSeconds));
+            SortStatistics result = chartResults[i];
+            int height = (int)((bottom - barTop) * (result.ElapsedTime.TotalSeconds / maxSeconds));
             int slotLeft = left + i * slotWidth;
             int x = slotLeft + (slotWidth - barWidth) / 2;
             int y = bottom - height;
@@ -489,11 +505,14 @@ public class MainForm : Form
             graphics.DrawRectangle(Pens.White, bar);
 
             string seconds = $"{result.ElapsedTime.TotalSeconds:F2} с";
-            TextRenderer.DrawText(graphics, seconds, Font, new Rectangle(x - 12, y - 24, barWidth + 24, 20),
-                Color.FromArgb(35, 40, 50), TextFormatFlags.HorizontalCenter);
+            Rectangle valueLabel = new Rectangle(x - 16, Math.Max(top + 8, y - 30), barWidth + 32, 22);
+            using Brush labelBackground = new SolidBrush(Color.White);
+            graphics.FillRectangle(labelBackground, valueLabel);
+            TextRenderer.DrawText(graphics, seconds, Font, valueLabel,
+                Color.FromArgb(35, 40, 50), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoClipping);
             TextRenderer.DrawText(graphics, ShortMethodName(result.MethodName), Font,
-                new Rectangle(x - 16, bottom + 4, barWidth + 32, 30), Color.FromArgb(55, 60, 70),
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak);
+                new Rectangle(x - 20, bottom + 8, barWidth + 40, 42), Color.FromArgb(55, 60, 70),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoClipping);
         }
 
         using Brush legendBrush = new SolidBrush(Color.FromArgb(56, 117, 246));
